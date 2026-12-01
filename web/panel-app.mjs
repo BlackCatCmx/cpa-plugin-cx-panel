@@ -30,6 +30,7 @@ import {
   shouldInvalidateAccountCache,
   shouldInvalidateActiveQuota,
   shouldRefreshClaudeProfile,
+  sortClaudeQuotaWindows,
   validateUserAgent,
 } from './panel-logic.mjs';
 
@@ -177,8 +178,9 @@ function displayedQuota(account) {
   const key = String(account.auth_index);
   const passive = parsePassiveQuota(account);
   const active = state.activeQuota.get(key);
-  if (!active) return passive;
-  return { ...(active.quota ?? passive), ...active.profile };
+  const quota = active ? { ...(active.quota ?? passive), ...active.profile } : passive;
+  return accountProvider(account) === 'claude'
+    ? { ...quota, windows: sortClaudeQuotaWindows(quota.windows) } : quota;
 }
 
 function loadActiveQuota() {

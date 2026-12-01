@@ -253,6 +253,11 @@ export function mergePassiveQuota(account, cached) {
   return accountProvider(account) === 'claude' ? mergeClaudeQuota(passive, cached) : passive;
 }
 
+export function sortClaudeQuotaWindows(windows) {
+  const order = { five_hour: 0, seven_day: 1, seven_day_fable: 2 };
+  return [...windows].sort((a, b) => (order[a.key] ?? 3) - (order[b.key] ?? 3));
+}
+
 export function mergeClaudeQuota(quota, cached) {
   if (!cached) return quota;
   const windows = new Map(cached.windows.map((window) => {
@@ -267,7 +272,7 @@ export function mergeClaudeQuota(quota, cached) {
       windows.set(window.key, window);
     }
   }
-  return { ...cached, ...quota, windows: [...windows.values()] };
+  return { ...cached, ...quota, windows: sortClaudeQuotaWindows(windows.values()) };
 }
 
 function first(object, ...keys) {

@@ -513,6 +513,7 @@ test('Claude 首次主动刷新保留当前被动周额度，无效主动数值�
     seven_day_overage_included: { utilization: 8 },
   }, 'claude');
   const merged = mergeClaudeQuota(active, passive);
+  assert.deepEqual(merged.windows.map((window) => window.key), ['five_hour', 'seven_day', 'seven_day_fable']);
   const weekly = merged.windows.find((window) => window.key === 'seven_day');
   assert.equal(weekly.remaining, 80);
   assert.equal(weekly.observedAt, passive.observedAt);
@@ -530,6 +531,7 @@ test('Claude 较早的被动快照补齐缺失周窗口，同时保留较新的�
   } } };
   assert.equal(shouldInvalidateActiveQuota(account, { quota: cached }), true);
   const merged = mergePassiveQuota(account, cached);
+  assert.deepEqual(merged.windows.map((window) => window.key), ['five_hour', 'seven_day', 'seven_day_fable']);
   const windows = new Map(merged.windows.map((window) => [window.key, window]));
   assert.equal(windows.get('five_hour').remaining, 70);
   assert.equal(windows.get('five_hour').observedAt, cached.observedAt);
@@ -647,6 +649,30 @@ test('上游错误只提取安全错误字段', () => {
 });
 
 const source = readFileSync(new URL('../web/panel-app.mjs', import.meta.url), 'utf8');
+test('Claude 已保存的乱序窗口按 5 小时、7 天、Fable 显示，0% 和缺失窗口不改变优先级', () => {
+  for (const provider of ['claude', 'codex']) {
+    const account = { provider, auth_index: '1', disabled: true };
+    const cached = parseActiveQuota({
+      five_hour: { utilization: 100 }, seven_day: { utilization: 16 },
+      seven_day_overage_included: { utilization: 2 },
+      extra_usage: { is_enabled: true, utilization: 10 },
+    }, 'claude');
+    cached.windows = [cached.windows[3], cached.windows[1], cached.windows[2], cached.windows[0]];
+    const state = { activeQuota: new Map([['1', { quota: cached }]]) };
+    const displayedQuota = runInNewContext(
+      source.slice(source.indexOf('function displayedQuota('), source.indexOf('function loadActiveQuota('))
+        + '\ndisplayedQuota;', { ...panelLogic, state });
+    const originalKeys = cached.windows.map((window) => window.key);
+    assert.deepEqual(displayedQuota(account).windows.map((window) => window.key), provider === 'claude'
+      ? ['five_hour', 'seven_day', 'seven_day_fable', 'extra_usage'] : originalKeys);
+    assert.equal(displayedQuota(account).windows.find((window) => window.key === 'five_hour').remaining, 0);
+    assert.deepEqual(cached.windows.map((window) => window.key), originalKeys);
+    cached.windows = cached.windows.filter((window) => window.key !== 'five_hour');
+    assert.deepEqual(displayedQuota(account).windows.map((window) => window.key), provider === 'claude'
+      ? ['seven_day', 'seven_day_fable', 'extra_usage'] : ['extra_usage', 'seven_day', 'seven_day_fable']);
+  }
+});
+
 test('停用后保留额度显示，Codex 与 Claude 可继续通过 CPA 刷新，失败保留缓存', async () => {
   for (const type of ['codex', 'claude']) {
     let account = { type, auth_index: '1', name: `${type}.json`, email: 'user@example.com' };

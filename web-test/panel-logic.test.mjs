@@ -256,8 +256,8 @@ test('Claude 一个版本号生成额度和资料 UA，留空恢复默认版本'
     profile: 'claude-code/2.1.311', source: '插件设置',
   });
   assert.deepEqual(resolveClaudeUserAgents({ claude_client_version: ' ' }), {
-    version: '2.1.351', usage: 'claude-cli/2.1.351 (external, cli)',
-    profile: 'claude-code/2.1.351', source: '内置默认值',
+    version: '2.1.354', usage: 'claude-cli/2.1.354 (external, cli)',
+    profile: 'claude-code/2.1.354', source: '内置默认值',
   });
   assert.equal(resolveRefreshUserAgent(config, {}).value, 'codex-custom');
 });
@@ -301,7 +301,7 @@ test('Claude 主动刷新使用 OAuth usage 与专属请求头', () => {
 test('Claude 资料请求复用凭证索引和独立 UA，无需凭证自带套餐字段', () => {
   const defaults = resolveClaudeUserAgents({});
   const defaultRequest = buildClaudeProfileRequest({ type: 'claude', auth_index: '9' }, defaults.profile);
-  assert.equal(defaultRequest.header['User-Agent'], 'claude-code/2.1.351');
+  assert.equal(defaultRequest.header['User-Agent'], 'claude-code/2.1.354');
   const agents = resolveClaudeUserAgents({ claude_client_version: '2.1.311' });
   const request = buildClaudeProfileRequest({ type: 'claude', auth_index: '9' }, agents.profile);
   assert.equal(request.url, 'https://api.anthropic.com/api/oauth/profile');
@@ -683,7 +683,7 @@ test('停用后保留额度显示，Codex 与 Claude 可继续通过 CPA 刷新�
       accounts: [account], activeQuota: new Map([['1', { accountEmail: account.email, quota,
         profile: { planType: 'Pro' }, profileFetchedAt: Date.now() }]]),
       activeErrors: new Map(), refreshing: new Set(), profileRefreshing: new Set(), statusUpdating: new Set(),
-      userAgent: 'codex-test', claudeUserAgent: 'claude-cli/2.1.351 (external, cli)', claudeProfileUserAgent: 'claude-code/2.1.351',
+      userAgent: 'codex-test', claudeUserAgent: 'claude-cli/2.1.354 (external, cli)', claudeProfileUserAgent: 'claude-code/2.1.354',
     };
     const nodes = [];
     const requests = [];

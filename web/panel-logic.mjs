@@ -1,7 +1,7 @@
 export const DEFAULT_CODEX_USER_AGENT =
   'codex-tui/0.146.0 (Mac OS 26.5.0; arm64) iTerm.app/3.6.10 (codex-tui; 0.146.0)';
 
-const DEFAULT_CLAUDE_VERSION = '2.1.351';
+const DEFAULT_CLAUDE_VERSION = '2.1.354';
 
 const quotaKeyPattern = /^x-codex-(?:(.+)-)?(primary|secondary)-used-percent$/;
 

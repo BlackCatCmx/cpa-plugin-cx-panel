@@ -389,7 +389,7 @@ export function parseResetCreditsAvailableCount(payload) {
 export function resolveRefreshUserAgent(pluginConfig, cpaConfig) {
   const configured = String(pluginConfig?.refresh_user_agent ?? '').trim();
   if (configured) return { value: configured, source: '插件设置' };
-  const inherited = String(cpaConfig?.['codex-header-defaults']?.['user-agent'] ?? '').trim();
+  const inherited = String(cpaConfig?.oauth?.providers?.codex?.['header-defaults']?.['user-agent'] ?? '').trim();
   if (inherited) return { value: inherited, source: 'CPA 配置' };
   return { value: DEFAULT_CODEX_USER_AGENT, source: 'CPA 默认值' };
 }

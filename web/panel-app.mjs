@@ -60,6 +60,7 @@ const state = {
 };
 
 const elements = {
+  providers: [...document.querySelectorAll('.provider-options input')],
   banner: document.querySelector('#banner'),
   grid: document.querySelector('#account-grid'),
   pagination: document.querySelector('#pagination'),
@@ -118,7 +119,8 @@ async function managementFetch(path, options = {}, timeout = 15_000) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(`${state.session.baseURL}/v0/management${path}`, {
+    const prefix = path.startsWith('/plugins/') ? '/v0/management' : '/v8/management';
+    const response = await fetch(`${state.session.baseURL}${prefix}${path}`, {
       ...options,
       signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
       headers: {
@@ -406,26 +408,29 @@ function renderCard(account) {
 }
 
 function render() {
-  const statuses = state.accounts.map(effectiveStatus);
+  const providers = elements.providers.filter((input) => input.checked).map((input) => input.value);
+  const accounts = state.accounts.filter((account) => providers.includes(accountProvider(account)));
+  const statuses = accounts.map(effectiveStatus);
   const normalCount = statuses.filter((item) => item.kind === 'normal').length;
   const errorCount = statuses.filter((item) => item.kind === 'error').length;
   const waitingCount = statuses.filter((item) => item.kind === 'waiting').length;
-  const quotaCount = state.accounts.filter((account) => displayedQuota(account).windows.length > 0).length;
-  elements.all.textContent = String(state.accounts.length);
+  const quotaCount = accounts.filter((account) => displayedQuota(account).windows.length > 0).length;
+  elements.all.textContent = String(accounts.length);
   elements.quota.textContent = String(quotaCount);
   elements.error.textContent = String(errorCount);
-  elements.tabAll.textContent = String(state.accounts.length);
+  elements.tabAll.textContent = String(accounts.length);
   elements.tabNormal.textContent = String(normalCount);
   elements.tabError.textContent = String(errorCount);
   elements.tabWaiting.textContent = String(waitingCount);
-  const filtered = state.accounts.filter((account) => state.filter === 'all' || effectiveStatus(account).kind === state.filter);
+  const filtered = accounts.filter((_, index) => state.filter === 'all' || statuses[index].kind === state.filter);
   const paged = accountPage(filtered, state.page);
   state.page = paged.page;
   elements.grid.replaceChildren();
   elements.pagination.replaceChildren();
   elements.pagination.hidden = paged.totalPages <= 1;
   if (!filtered.length) {
-    elements.grid.append(createElement('div', 'empty', state.accounts.length ? '该分类下没有账号' : '没有 Codex 或 Claude 账号'));
+    const message = !providers.length ? '请在设置中勾选账号类型' : accounts.length ? '该分类下没有账号' : '没有所选类型的账号';
+    elements.grid.append(createElement('div', 'empty', message));
     return;
   }
   paged.items.forEach((account) => elements.grid.append(renderCard(account)));
@@ -447,10 +452,11 @@ async function pollAccounts({ initial = false } = {}) {
   if (state.polling || document.hidden) return;
   state.polling = true;
   try {
-    const response = await managementFetch('/auth-files');
+    const response = await managementFetch('/credentials');
+    const showClaude = elements.providers.some((input) => input.value === 'claude' && input.checked);
     const previous = new Map(state.accounts.map((account) => [String(account.auth_index), account]));
     state.accounts = await Promise.all(selectQuotaAccounts(response).map(async (account) => {
-      if (accountProvider(account) !== 'claude' || account.runtime_only || !account.name) return account;
+      if (!showClaude || accountProvider(account) !== 'claude' || account.runtime_only || !account.name) return account;
       const cached = previous.get(String(account.auth_index));
       if (cached?.modtime && cached.modtime === account.modtime
         && cached.name === account.name && cached.email === account.email
@@ -459,7 +465,7 @@ async function pollAccounts({ initial = false } = {}) {
         return account;
       }
       try {
-        const credential = await managementFetch(`/auth-files/download?name=${encodeURIComponent(account.name)}`);
+        const credential = await managementFetch(`/credentials/download?name=${encodeURIComponent(account.name)}`);
         const expiresAt = credential.refresh_token_expires_at ?? null;
         if (expiresAt !== null && !formatUTC8DateTime(expiresAt)) throw new Error('授权过期时间格式无效');
         account.refresh_token_expires_at = expiresAt;
@@ -489,7 +495,7 @@ async function toggleAccountStatus(account) {
   render();
   try {
     const request = buildStatusToggleRequest(account);
-    const response = await managementFetch('/auth-files/status', {
+    const response = await managementFetch('/credentials/status', {
       method: 'PATCH',
       body: JSON.stringify(request),
     });
@@ -522,7 +528,7 @@ async function refreshFetch(log, request, timeout) {
   };
   log.entries.push(entry);
   try {
-    const response = await managementFetch('/api-call', { method: 'POST', body: JSON.stringify(request) }, timeout);
+    const response = await managementFetch('/requests/api-call', { method: 'POST', body: JSON.stringify(request) }, timeout);
     entry.response = response;
     return response;
   } catch (error) {
@@ -736,6 +742,16 @@ async function initialize() {
   if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
   try {
     loadActiveQuota();
+    for (const input of elements.providers) {
+      const key = `cpa-cx-panel-show-${input.value}`;
+      input.checked = localStorage.getItem(key) !== 'false';
+      input.addEventListener('change', () => {
+        localStorage.setItem(key, String(input.checked));
+        state.page = 1;
+        render();
+        if (input.value === 'claude' && input.checked) pollAccounts();
+      });
+    }
     state.session = readSession();
     const [pluginConfig, cpaConfig] = await Promise.all([
       managementFetch(`/plugins/${pluginID}/config`),

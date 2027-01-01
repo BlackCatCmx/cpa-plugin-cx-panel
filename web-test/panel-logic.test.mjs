@@ -235,7 +235,7 @@ test('缺失或越界百分比明确标为无效', () => {
 });
 
 test('UA 优先级与空值继承语义', () => {
-  const cpa = { 'codex-header-defaults': { 'user-agent': 'cpa-ua' } };
+  const cpa = { oauth: { providers: { codex: { 'header-defaults': { 'user-agent': 'cpa-ua' } } } } };
   assert.deepEqual(resolveRefreshUserAgent({ refresh_user_agent: 'plugin-ua' }, cpa), { value: 'plugin-ua', source: '插件设置' });
   assert.deepEqual(resolveRefreshUserAgent({ refresh_user_agent: '' }, cpa), { value: 'cpa-ua', source: 'CPA 配置' });
   assert.throws(() => validateUserAgent('bad\r\nvalue'), /控制字符/);
@@ -649,6 +649,23 @@ test('上游错误只提取安全错误字段', () => {
 });
 
 const source = readFileSync(new URL('../web/panel-app.mjs', import.meta.url), 'utf8');
+
+test('CPA 内置管理接口走 v8，插件设置和请求记录走 v0', async () => {
+  const baseURL = 'https://example.test/cpa';
+  const managementFetch = runInNewContext(
+    source.slice(source.indexOf('async function managementFetch('), source.indexOf('function showBanner(')) + '\nmanagementFetch;',
+    {
+      state: { session: { baseURL, managementKey: 'test' } }, AbortController, window: { setTimeout, clearTimeout },
+      fetch: async (url) => ({ ok: true, json: async () => url }),
+    });
+  for (const path of ['/credentials', '/config', '/requests/api-call']) {
+    assert.equal(await managementFetch(path), `${baseURL}/v8/management${path}`);
+  }
+  for (const path of ['/plugins/cpa-plugin-cx-panel/config', '/plugins/cpa-plugin-cx-panel/requests']) {
+    assert.equal(await managementFetch(path), `${baseURL}/v0/management${path}`);
+  }
+});
+
 test('Claude 已保存的乱序窗口按 5 小时、7 天、Fable 显示，0% 和缺失窗口不改变优先级', () => {
   for (const provider of ['claude', 'codex']) {
     const account = { provider, auth_index: '1', disabled: true };
@@ -701,8 +718,8 @@ test('停用后保留额度显示，Codex 与 Claude 可继续通过 CPA 刷新�
       async managementFetch(path, options) {
         const body = JSON.parse(options.body);
         requests.push({ path, body });
-        if (path === '/auth-files/status') return { disabled: body.disabled };
-        assert.equal(path, '/api-call');
+        if (path === '/credentials/status') return { disabled: body.disabled };
+        assert.equal(path, '/requests/api-call');
         assert.equal(body.auth_index, '1');
         assert.equal(body.header.Authorization, 'Bearer $TOKEN$');
         if (fail) throw new Error('upstream unavailable');
@@ -738,7 +755,7 @@ test('停用后保留额度显示，Codex 与 Claude 可继续通过 CPA 刷新�
     const refreshed = state.activeQuota.get('1').quota;
     assert.equal(refreshed.windows[0].remaining, 70);
     assert.equal(account.disabled, true);
-    assert.equal(requests.filter((request) => request.path === '/auth-files/status').length, 1);
+    assert.equal(requests.filter((request) => request.path === '/credentials/status').length, 1);
     fail = true;
     await refresh.click();
     assert.equal(state.activeQuota.get('1').quota, refreshed);
@@ -763,11 +780,11 @@ test('Claude 授权期限从凭证读取，随文件变化更新，失败明确�
   const downloads = [];
   const state = { accounts: [], polling: false };
   const context = {
-    state, document: { hidden: false }, elements: { pollState: {} },
+    state, document: { hidden: false }, elements: { pollState: {}, providers: [{ value: 'claude', checked: false }] },
     selectQuotaAccounts, accountProvider: (account) => account.type, formatUTC8DateTime,
     reconcileActiveQuota() {}, showBanner() {}, render() {},
     async managementFetch(path) {
-      if (path === '/auth-files') return { files: [{ ...file }, { type: 'codex', auth_index: '2', name: 'codex.json' },
+      if (path === '/credentials') return { files: [{ ...file }, { type: 'codex', auth_index: '2', name: 'codex.json' },
         { type: 'claude', auth_index: '3', name: 'runtime', runtime_only: true }] };
       downloads.push(path);
       if (downloadError) throw downloadError;
@@ -776,7 +793,11 @@ test('Claude 授权期限从凭证读取，随文件变化更新，失败明确�
   };
   const poll = () => runInNewContext(pollCode + '\npollAccounts();', context);
   await poll();
-  assert.deepEqual(downloads, ['/auth-files/download?name=claude%20user.json']);
+  assert.equal(state.accounts.length, 3);
+  assert.equal(downloads.length, 0);
+  context.elements.providers[0].checked = true;
+  await poll();
+  assert.deepEqual(downloads, ['/credentials/download?name=claude%20user.json']);
   assert.equal(state.accounts[0].refresh_token_expires_at, credential.refresh_token_expires_at);
   assert.equal(state.accounts[0].access_token, undefined);
   assert.equal(state.accounts[0].refresh_token, undefined);
